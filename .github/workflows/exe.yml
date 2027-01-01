@@ -1,0 +1,37 @@
+# Costruisce Tombola.exe su Windows, lo prova davvero e lo mette tra i file scaricabili (Releases).
+name: exe
+on:
+  push:
+    branches: [main]
+    paths: [Tombola.html, Tombola.ico, exe/**, .github/workflows/exe.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: exe
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pywebview==5.4 pyinstaller==6.11.1
+      - run: pyinstaller --noconfirm --onefile --windowed --name Tombola --icon Tombola.ico --add-data "Tombola.html;." exe/tombola.py
+      - name: Prova vera dell'exe
+        shell: python
+        run: |
+          import json, os, re, subprocess, sys
+          sys.stdout.reconfigure(encoding="utf-8")
+          f = os.path.abspath("prova.json")
+          subprocess.run([r"dist\Tombola.exe", "--prova", f], timeout=180)
+          r = json.load(open(f, encoding="utf-8")); print(r)
+          mk = re.search(r"CxAdGeM_Fp · (Mk [^<\s]+)", open("Tombola.html", encoding="utf-8").read())[1]
+          assert r.get("mk") == mk and r["ponte"] == "" and r["pubblico"] and r["memoria"] == "1" and r["intero"], (mk, r)
+          open(os.environ["GITHUB_ENV"], "a", encoding="utf-8").write(f"MK={mk}\n")
+      - name: Pubblica
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          T=$(echo "$MK" | tr 'A-Z ' 'a-z-' | sed 's/⎊/c/')
+          gh release create "$T" --target "$GITHUB_SHA" --title "Tombola $MK" --notes "Scarica Tombola.exe e aprilo su Windows. Se Windows avvisa: Ulteriori informazioni, poi Esegui comunque." dist/Tombola.exe || gh release upload "$T" dist/Tombola.exe --clobber
